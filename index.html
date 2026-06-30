@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#2e7d57" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>Pill Tracker</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: #f3efe7;
+      color: #2a2520;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      padding: max(24px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    }
+    .wrap { max-width: 580px; margin: 0 auto; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
+    h1 { font-family: Georgia, serif; font-size: 30px; font-weight: 700; margin: 0; letter-spacing: -0.02em; }
+    .sub { margin: 0 0 18px 0; font-size: 14px; color: #7a7268; }
+    .card { background: #fff; border: 1px solid #e3ddd1; border-radius: 14px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+    label.field { display: block; flex: 1; margin-bottom: 12px; }
+    .lbl { display: block; font-size: 12px; font-weight: 600; color: #7a7268; margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em; }
+    input[type=text], input[type=number] {
+      width: 100%; padding: 10px 12px; border: 1px solid #ddd5c7; border-radius: 8px;
+      font-size: 16px; background: #faf8f3; outline: none; color: #2a2520;
+    }
+    .row { display: flex; gap: 12px; }
+    .primary { margin-top: 6px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;
+      background: #2e7d57; color: #fff; border: none; border-radius: 10px; padding: 13px 0; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .bulk { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #ece6da; border: 1px solid #e3ddd1;
+      border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+    .bulk label { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .muted { font-size: 13px; color: #7a7268; }
+    .qbtn { background: #2e7d57; color: #fff; border: none; border-radius: 8px; padding: 7px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .qbtn:disabled { background: #d8d1c4; cursor: default; }
+    ol.meds { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+    li.med { background: #fff; border: 1px solid #e3ddd1; border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; }
+    li.med.sel { border-color: #2e7d57; }
+    .idx { font-family: Georgia, serif; font-size: 18px; color: #bcae98; width: 18px; text-align: center; flex-shrink: 0; }
+    .mid { flex: 1; min-width: 0; }
+    .mname { font-weight: 600; font-size: 16px; }
+    .meta { display: flex; align-items: center; gap: 8px; margin-top: 2px; flex-wrap: wrap; }
+    .editlink { background: none; border: none; border-bottom: 1px dashed #b3a994; color: #2e7d57; font-size: 13px; font-weight: 600; cursor: pointer; padding: 0; }
+    .mini { background: #eef3ef; color: #2e7d57; border: 1px solid #cfe0d5; border-radius: 6px; padding: 3px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .right { text-align: right; flex-shrink: 0; }
+    .days { font-family: Georgia, serif; font-size: 24px; font-weight: 700; line-height: 1; }
+    .daylbl { font-size: 11px; color: #7a7268; text-transform: uppercase; letter-spacing: .05em; }
+    .runout { font-size: 11px; color: #a59c8f; margin-top: 2px; }
+    .icon { background: none; border: none; cursor: pointer; padding: 6px; display: flex; align-items: center; font-size: 17px; color: #c4bbac; }
+    .empty { text-align: center; color: #a59c8f; font-size: 14px; }
+    .settings { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+    .settings input[type=number] { width: 64px; padding: 6px 8px; }
+    .notice { background: #fdf6e3; border: 1px solid #ecd9a8; border-radius: 10px; padding: 10px 14px; font-size: 13px; color: #7a6326; margin-bottom: 16px; }
+    .linkbtn { background: none; border: none; color: #2e7d57; font-weight: 600; cursor: pointer; text-decoration: underline; font-size: 13px; padding: 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="root"></div>
+
+  <script>
+    // ---------- Storage ----------
+    const KEY = "pillTracker.meds.v1";
+    const SKEY = "pillTracker.settings.v1";
+    const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+    const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+    let meds = load(KEY, []);
+    let settings = load(SKEY, { threshold: 5, lastNotifyDate: null });
+    const selected = new Set();
+    let editId = null;
+
+    // ---------- Date math (whole days fully passed) ----------
+    const dayKey = (d) => { const x = new Date(d); return Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()); };
+    const todayStr = () => new Date().toISOString().slice(0,10);
+    const daysPassed = (iso) => Math.max(0, Math.floor((dayKey(new Date()) - dayKey(iso)) / 86400000));
+    const liveLeft = (m) => Math.max(0, m.baseLeft - m.dose * daysPassed(m.asOf));
+    const fmtDate = (d) => new Date(d).toLocaleDateString(undefined, { month:"short", day:"numeric", year:"numeric" });
+    const urgency = (days) => days <= 3 ? "#c0392b" : days <= 7 ? "#d98324" : "#2e7d57";
+
+    const persist = () => { save(KEY, meds); save(SKEY, settings); };
+
+    // ---------- Mutations ----------
+    function addMed(name, dose, left) {
+      const d = parseFloat(dose), l = parseFloat(left);
+      if (!name.trim() || !(d > 0) || !(l >= 0)) return false;
+      meds.push({ id: Date.now(), name: name.trim(), dose: d, baseLeft: l, asOf: todayStr() });
+      persist(); render(); checkNotify(); return true;
+    }
+    function removeMed(id) { meds = meds.filter(m => m.id !== id); selected.delete(id); persist(); render(); }
+    function rebase(id, val) { meds = meds.map(m => m.id===id ? {...m, baseLeft: val, asOf: todayStr()} : m); persist(); render(); checkNotify(); }
+    function addToOne(id, amt) { const m = meds.find(x=>x.id===id); rebase(id, liveLeft(m) + amt); }
+    function bulkAdd(amt) { meds = meds.map(m => selected.has(m.id) ? {...m, baseLeft: liveLeft(m)+amt, asOf: todayStr()} : m); persist(); render(); checkNotify(); }
+
+    // ---------- Notifications ----------
+    async function enableNotifications() {
+      if (!("Notification" in window)) { alert("This browser doesn't support notifications."); return; }
+      const perm = await Notification.requestPermission();
+      if (perm === "granted") { settings.lastNotifyDate = null; persist(); checkNotify(); render(); }
+      else render();
+    }
+    function lowMeds() {
+      return meds.map(m => ({ m, days: Math.floor(liveLeft(m)/m.dose) }))
+                 .filter(x => x.days <= settings.threshold);
+    }
+    async function checkNotify() {
+      if (!("Notification" in window) || Notification.permission !== "granted") return;
+      if (settings.lastNotifyDate === todayStr()) return; // once per day
+      const low = lowMeds();
+      if (low.length === 0) return;
+      settings.lastNotifyDate = todayStr(); persist();
+      const body = low.map(x => `${x.m.name}: ${x.days} day${x.days===1?"":"s"} left`).join("\n");
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        reg.showNotification("Time to refill", { body, icon: "icon-192.png", badge: "icon-192.png", tag: "pill-low" });
+      } catch {
+        new Notification("Time to refill", { body });
+      }
+    }
+
+    // ---------- Render ----------
+    const esc = (s) => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+    function render() {
+      const sorted = meds.map(m => {
+        const cur = liveLeft(m), days = Math.floor(cur/m.dose);
+        const ro = new Date(); ro.setDate(ro.getDate()+days);
+        return {...m, cur, days, runOut: ro};
+      }).sort((a,b) => a.days - b.days);
+
+      const allSel = meds.length>0 && selected.size===meds.length;
+      const notifPerm = ("Notification" in window) ? Notification.permission : "unsupported";
+
+      let html = `
+        <header><span style="font-size:26px">💊</span><h1>Pill Tracker</h1></header>
+        <p class="sub">Counts down on its own — today is ${fmtDate(new Date())}.</p>`;
+
+      if (notifPerm !== "granted") {
+        html += `<div class="notice">Refill reminders are off.
+          <button class="linkbtn" onclick="enableNotifications()">Turn on notifications</button> to get a daily alert when a medication is running low.</div>`;
+      }
+
+      html += `
+        <div class="card">
+          <label class="field"><span class="lbl">Medication name</span>
+            <input type="text" id="f-name" placeholder="e.g. Metformin" /></label>
+          <div class="row">
+            <label class="field"><span class="lbl">Tabs per day</span>
+              <input type="number" step="0.5" min="0" id="f-dose" placeholder="2 or 1.5" /></label>
+            <label class="field"><span class="lbl">Tabs left today</span>
+              <input type="number" step="0.5" min="0" id="f-left" placeholder="30" /></label>
+          </div>
+          <button class="primary" onclick="onAdd()">+ Add medication</button>
+        </div>
+
+        <div class="card settings">
+          <span class="lbl" style="margin:0">Remind me when days left ≤</span>
+          <input type="number" min="0" id="f-thresh" value="${settings.threshold}" onchange="onThresh(this.value)" />
+          <span class="muted">${notifPerm==="granted" ? "Notifications on" : notifPerm==="denied" ? "Notifications blocked in browser settings" : ""}</span>
+        </div>`;
+
+      if (meds.length > 0) {
+        html += `<div class="bulk">
+          <label><input type="checkbox" ${allSel?"checked":""} onchange="toggleAll()"> Select all</label>
+          <span class="muted">${selected.size} selected</span>
+          <div style="margin-left:auto;display:flex;gap:8px">
+            <button class="qbtn" ${selected.size===0?"disabled":""} onclick="bulkAdd(30)">+30</button>
+            <button class="qbtn" ${selected.size===0?"disabled":""} onclick="bulkAdd(60)">+60</button>
+          </div></div>`;
+      }
+
+      if (sorted.length === 0) {
+        html += `<p class="empty">Add a medication to see your supply.</p>`;
+      } else {
+        html += `<ol class="meds">`;
+        sorted.forEach((m, i) => {
+          const editing = editId === m.id;
+          html += `<li class="med ${selected.has(m.id)?"sel":""}">
+            <input type="checkbox" ${selected.has(m.id)?"checked":""} onchange="toggleSel(${m.id})" />
+            <span class="idx">${i+1}</span>
+            <div class="mid">
+              <div class="mname">${esc(m.name)}</div>`;
+          if (editing) {
+            html += `<div class="meta">
+              <input type="number" step="0.5" min="0" id="edit-${m.id}" value="${m.cur}" style="width:80px;padding:5px 8px" />
+              <span class="muted">tabs left today</span>
+              <button class="icon" style="color:#2e7d57" onclick="saveEdit(${m.id})">✓</button>
+              <button class="icon" onclick="cancelEdit()">✕</button>
+            </div>`;
+          } else {
+            html += `<div class="meta">
+              <span class="muted">${m.dose} / day · <button class="editlink" onclick="startEdit(${m.id})">${m.cur} left</button></span>
+              <button class="mini" onclick="addToOne(${m.id},30)">+30</button>
+              <button class="mini" onclick="addToOne(${m.id},60)">+60</button>
+            </div>`;
+          }
+          html += `</div>
+            <div class="right">
+              <div class="days" style="color:${urgency(m.days)}">${m.days}</div>
+              <div class="daylbl">${m.days===1?"day":"days"} left</div>
+              <div class="runout">${m.days<=0 ? "out now" : "out "+fmtDate(m.runOut)}</div>
+            </div>
+            <button class="icon" onclick="removeMed(${m.id})" aria-label="Remove">🗑</button>
+          </li>`;
+        });
+        html += `</ol>`;
+      }
+
+      document.getElementById("root").innerHTML = html;
+      if (editId) { const el = document.getElementById("edit-"+editId); if (el) { el.focus(); el.addEventListener("keydown", e=>{ if(e.key==="Enter") saveEdit(editId); }); } }
+    }
+
+    // ---------- Event handlers (global) ----------
+    window.onAdd = () => {
+      const n = document.getElementById("f-name").value;
+      const d = document.getElementById("f-dose").value;
+      const l = document.getElementById("f-left").value;
+      if (addMed(n, d, l)) { /* render already called */ }
+    };
+    window.removeMed = removeMed;
+    window.addToOne = addToOne;
+    window.bulkAdd = bulkAdd;
+    window.enableNotifications = enableNotifications;
+    window.toggleSel = (id) => { selected.has(id) ? selected.delete(id) : selected.add(id); render(); };
+    window.toggleAll = () => { if (selected.size===meds.length) selected.clear(); else meds.forEach(m=>selected.add(m.id)); render(); };
+    window.startEdit = (id) => { editId = id; render(); };
+    window.cancelEdit = () => { editId = null; render(); };
+    window.saveEdit = (id) => { const v = parseFloat(document.getElementById("edit-"+id).value); editId = null; if (v>=0) rebase(id, v); else render(); };
+    window.onThresh = (v) => { const n = parseInt(v,10); if (n>=0){ settings.threshold = n; settings.lastNotifyDate=null; persist(); checkNotify(); } };
+
+    // ---------- Boot ----------
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(()=>{});
+    }
+    render();
+    checkNotify();
+    // Re-check when app is reopened or comes to foreground
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { render(); checkNotify(); } });
+  </script>
+</body>
+</html>
